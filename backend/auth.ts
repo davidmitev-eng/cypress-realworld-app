@@ -55,7 +55,6 @@ router.post("/logout", (req: Request, res: Response): void => {
 });
 
 router.get("/checkAuth", (req, res) => {
-  /* istanbul ignore next */
   if (!req.user) {
     res.status(401).json({ error: "User is unauthorized" });
   } else {

@@ -210,23 +210,34 @@ describe("Transactions", () => {
     expect(transaction.comments).toBeDefined();
   });
 
-  it.skip("should create a payment and withdrawal (bank transfer) for remaining balance", () => {
+  it("should create a payment and withdrawal (bank transfer) for remaining balance", () => {
     const sender: User = getAllUsers()[0];
     const receiver: User = getAllUsers()[1];
     const senderBankAccount = getBankAccountsByUserId(sender.id)[0];
-    const firstPaymentAmount = 1000;
-    const secondPaymentAmount = 500;
+    const senderInitialBalance = sender.balance; // in cents
+    const receiverInitialBalance = receiver.balance; // in cents
+
+    // createTransaction multiplies payload.amount by 100 (dollars -> cents).
+    // To force insufficient funds: paymentAmountCents > senderInitialBalance.
+    // We pick a round-dollar amount that exceeds the sender balance.
+    const firstPaymentDollars = Math.ceil(senderInitialBalance / 100) + 10;
+    const firstPaymentCents = firstPaymentDollars * 100;
+    // The bank-transfer withdrawal covers the shortfall
+    const firstWithdrawalCents = firstPaymentCents - senderInitialBalance;
+
+    const secondPaymentDollars = 5;
+    const secondPaymentCents = secondPaymentDollars * 100;
 
     const receiverTransactions = getTransactionsByUserId(receiver.id);
     expect(receiverTransactions.length).toBeGreaterThan(1);
+    expect(senderInitialBalance).toBeGreaterThan(0);
 
-    console.log("sender balance:", sender.balance + 1000);
     const paymentDetails: TransactionPayload = {
       source: senderBankAccount.id!,
       senderId: sender.id,
       receiverId: receiver.id,
       description: `Payment: ${sender.id} to ${receiver.id}`,
-      amount: sender.balance + firstPaymentAmount,
+      amount: firstPaymentDollars,
       privacyLevel: DefaultPrivacyLevel.public,
       status: TransactionStatus.pending,
     };
@@ -241,15 +252,15 @@ describe("Transactions", () => {
 
     const withdrawal = getBankTransferByTransactionId(transaction.id);
     expect(withdrawal.type).toBe(BankTransferType.withdrawal);
-    expect(withdrawal.amount).toBe(firstPaymentAmount);
+    expect(withdrawal.amount).toBe(firstWithdrawalCents);
 
-    // second transaction - $500
+    // second transaction — sender has $0, so the entire amount goes to bank transfer
     const secondPaymentDetails: TransactionPayload = {
       source: senderBankAccount.id!,
       senderId: sender.id,
       receiverId: receiver.id,
       description: `Payment: ${sender.id} to ${receiver.id}`,
-      amount: secondPaymentAmount,
+      amount: secondPaymentDollars,
       privacyLevel: DefaultPrivacyLevel.public,
       status: TransactionStatus.pending,
     };
@@ -263,25 +274,27 @@ describe("Transactions", () => {
 
     const secondWithdrawal = getBankTransferByTransactionId(secondTransaction.id);
     expect(secondWithdrawal.type).toBe(BankTransferType.withdrawal);
-    expect(secondWithdrawal.amount).toBe(secondPaymentAmount);
+    expect(secondWithdrawal.amount).toBe(secondPaymentCents);
 
     // Verify Deposit Transactions for Receiver
     const updatedReceiverTransactions = getTransactionsByUserId(receiver.id);
-
     expect(updatedReceiverTransactions.length).toBe(receiverTransactions.length + 2);
 
     // Verify Receiver's Updated App Balance
     const updatedReceiver: User = getAllUsers()[1];
     expect(updatedReceiver.balance).toBe(
-      receiver.balance + firstPaymentAmount + secondPaymentAmount
+      receiverInitialBalance + firstPaymentCents + secondPaymentCents
     );
   });
 
-  it.skip("should create a request and withdrawal (bank transfer) for remaining balance", () => {
+  it("should create a request and withdrawal (bank transfer) for remaining balance", () => {
     const sender: User = getAllUsers()[0];
     const receiver: User = getAllUsers()[1];
     const senderBankAccount = getBankAccountsByUserId(sender.id)[0];
-    const requestAmount = 100;
+    const requestAmountDollars = 100;
+    const requestAmountCents = requestAmountDollars * 100;
+    const senderInitialBalance = sender.balance;
+    const receiverInitialBalance = receiver.balance;
 
     const receiverTransactions = getTransactionsByUserId(receiver.id);
     expect(receiverTransactions.length).toBeGreaterThan(1);
@@ -291,7 +304,7 @@ describe("Transactions", () => {
       senderId: sender.id,
       receiverId: receiver.id,
       description: `Request: ${sender.id} to ${receiver.id}`,
-      amount: requestAmount,
+      amount: requestAmountDollars,
       privacyLevel: DefaultPrivacyLevel.public,
       status: TransactionStatus.pending,
     };
@@ -309,16 +322,18 @@ describe("Transactions", () => {
     const updatedTransaction = getTransactionById(transaction.id);
     expect(updatedTransaction.requestStatus).toEqual("accepted");
 
-    const updatedReceiver: User = getAllUsers()[1];
-    expect(updatedReceiver.balance).toBe(receiver.balance + requestAmount);
+    // When a request is accepted, updateTransactionById calls:
+    //   debitPayAppBalance(receiver, transaction) — receiver pays
+    //   creditPayAppBalance(sender, transaction) — sender gets credited
+    // creditPayAppBalance sets balance = |old_balance + transaction.amount|
+    // debitPayAppBalance either subtracts (sufficient funds) or zeroes balance + bank transfer
 
-    // Verify Deposit Transactions for Sender
-    const updatedSenderTransactions = getTransactionsByUserId(sender.id);
-
-    expect(updatedSenderTransactions.length).toBe(receiverTransactions.length + 2);
-
-    // Verify Sender's Updated App Balance
+    // Verify Sender's (requester) balance was credited
     const updatedSender: User = getAllUsers()[0];
-    expect(updatedSender.balance).toBe(sender.balance - requestAmount);
+    expect(updatedSender.balance).toBe(senderInitialBalance + requestAmountCents);
+
+    // Verify Receiver's (payer) balance was debited
+    const updatedReceiver: User = getAllUsers()[1];
+    expect(updatedReceiver.balance).toBe(receiverInitialBalance - requestAmountCents);
   });
 });

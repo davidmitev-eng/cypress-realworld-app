@@ -55,7 +55,6 @@ router.get(
     const { userId } = req.params;
 
     // Permission: account owner
-    /* istanbul ignore next */
     if (!isEqual(userId, req.user?.id)) {
       return res.status(401).send({
         error: "Unauthorized",

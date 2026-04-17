@@ -49,7 +49,6 @@ const googleJwtConfig = {
   algorithms: ["RS256"],
 };
 
-/* istanbul ignore next */
 export const verifyOktaToken = (req: Request, res: Response, next: NextFunction) => {
   const bearerHeader = req.headers["authorization"];
 
@@ -70,6 +69,9 @@ export const verifyOktaToken = (req: Request, res: Response, next: NextFunction)
       .catch((err: any) => {
         // a validation failed, inspect the error
         console.log("error", err);
+        res.status(401).send({
+          error: "Unauthorized",
+        });
       });
   } else {
     res.status(401).send({
@@ -106,7 +108,6 @@ export const ensureAuthenticated = (req: Request, res: Response, next: NextFunct
     }
     return next();
   }
-  /* istanbul ignore next */
   res.status(401).send({
     error: "Unauthorized",
   });
